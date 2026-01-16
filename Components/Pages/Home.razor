@@ -1,0 +1,358 @@
+﻿@page "/"
+@rendermode InteractiveServer
+@inject IAuthenticationService AuthService
+@inject IFirewallService FirewallService
+@inject IKnockerLogService LogService
+@inject Microsoft.AspNetCore.Http.IHttpContextAccessor HttpContextAccessor
+@inject ILogger<Home> Logger
+
+<PageTitle>WebKnocker</PageTitle>
+
+<div class="knocker-container">
+    <div class="knocker-card">
+        <h1 class="knocker-title">🔒 WebKnocker</h1>
+        
+        @if (!isBlocked)
+        {
+            @if (!isAuthenticated)
+            {
+                <form @onsubmit="HandleSubmit" @onsubmit:preventDefault="true">
+                    <div class="form-group">
+                        <input type="password" 
+                               @bind="password" 
+                               class="knocker-input" 
+                               placeholder="Введите пароль"
+                               disabled="@isProcessing" />
+                    </div>
+                    
+                    <button type="submit" class="knocker-button" disabled="@isProcessing">
+                        @if (isProcessing)
+                        {
+                            <span>Обработка...</span>
+                        }
+                        else
+                        {
+                            <span>Разрешить доступ</span>
+                        }
+                    </button>
+                </form>
+
+                @if (!string.IsNullOrEmpty(errorMessage))
+                {
+                    <div class="message error-message">
+                        <p>@errorMessage</p>
+                        @if (remainingAttempts > 0)
+                        {
+                            <p class="attempts-warning">Осталось попыток: @remainingAttempts</p>
+                        }
+                    </div>
+                }
+            }
+            else
+            {
+                <div class="message success-message">
+                    <div class="success-icon">✓</div>
+                    <h2>Доступ разрешён!</h2>
+                    <p>Ваш IP-адрес добавлен в список разрешённых в брандмауэре.</p>
+                    <p class="ip-display">IP: @clientIp</p>
+                </div>
+            }
+        }
+        else
+        {
+            <div class="message blocked-message">
+                <div class="blocked-icon">🚫</div>
+                <h2>Доступ заблокирован</h2>
+                <p>Ваш IP-адрес был заблокирован из-за превышения количества неудачных попыток.</p>
+                <p class="ip-display">IP: @clientIp</p>
+            </div>
+        }
+    </div>
+</div>
+
+<style>
+    * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+    }
+
+    html, body {
+        height: 100%;
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    }
+
+    .knocker-container {
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        padding: 20px;
+    }
+
+    .knocker-card {
+        background: rgba(255, 255, 255, 0.95);
+        border-radius: 20px;
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+        padding: 50px 40px;
+        min-width: 400px;
+        max-width: 500px;
+        text-align: center;
+        animation: slideIn 0.5s ease-out;
+    }
+
+    @@keyframes slideIn {
+        from {
+            opacity: 0;
+            transform: translateY(-30px);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+
+    .knocker-title {
+        font-size: 2.5em;
+        margin-bottom: 30px;
+        color: #333;
+        font-weight: 600;
+    }
+
+    .form-group {
+        margin-bottom: 25px;
+    }
+
+    .knocker-input {
+        width: 100%;
+        padding: 15px 20px;
+        font-size: 1.1em;
+        border: 2px solid #e0e0e0;
+        border-radius: 10px;
+        transition: all 0.3s ease;
+        outline: none;
+    }
+
+    .knocker-input:focus {
+        border-color: #667eea;
+        box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+    }
+
+    .knocker-input:disabled {
+        background-color: #f5f5f5;
+        cursor: not-allowed;
+    }
+
+    .knocker-button {
+        width: 100%;
+        padding: 15px 20px;
+        font-size: 1.2em;
+        font-weight: 600;
+        color: white;
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        border: none;
+        border-radius: 10px;
+        cursor: pointer;
+        transition: all 0.3s ease;
+        box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
+    }
+
+    .knocker-button:hover:not(:disabled) {
+        transform: translateY(-2px);
+        box-shadow: 0 6px 20px rgba(102, 126, 234, 0.6);
+    }
+
+    .knocker-button:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+        transform: none;
+    }
+
+    .message {
+        margin-top: 25px;
+        padding: 20px;
+        border-radius: 10px;
+        animation: fadeIn 0.5s ease-out;
+    }
+
+    @@keyframes fadeIn {
+        from {
+            opacity: 0;
+        }
+        to {
+            opacity: 1;
+        }
+    }
+
+    .error-message {
+        background-color: #fee;
+        border: 2px solid #fcc;
+        color: #c33;
+    }
+
+    .success-message {
+        background-color: #efe;
+        border: 2px solid #cfc;
+        color: #363;
+    }
+
+    .blocked-message {
+        background-color: #ffe0e0;
+        border: 2px solid #ffcccc;
+        color: #cc0000;
+    }
+
+    .success-icon, .blocked-icon {
+        font-size: 4em;
+        margin-bottom: 15px;
+    }
+
+    .success-message h2, .blocked-message h2 {
+        margin-bottom: 15px;
+        font-size: 1.8em;
+    }
+
+    .success-message p, .blocked-message p, .error-message p {
+        margin: 10px 0;
+        font-size: 1.1em;
+    }
+
+    .ip-display {
+        font-family: 'Courier New', monospace;
+        font-weight: bold;
+        margin-top: 15px;
+        padding: 10px;
+        background: rgba(0, 0, 0, 0.05);
+        border-radius: 5px;
+    }
+
+    .attempts-warning {
+        font-weight: bold;
+        font-size: 1.2em;
+        margin-top: 10px;
+    }
+</style>
+
+@code {
+    private string password = "";
+    private string errorMessage = "";
+    private bool isAuthenticated = false;
+    private bool isProcessing = false;
+    private bool isBlocked = false;
+    private int remainingAttempts = 5;
+    private string clientIp = "";
+
+    protected override void OnInitialized()
+    {
+        clientIp = GetClientIpAddress();
+        remainingAttempts = AuthService.GetRemainingAttempts(clientIp);
+        isBlocked = AuthService.IsBlocked(clientIp);
+        Logger.LogInformation($"Page initialized for IP: {clientIp}");
+    }
+
+    private async Task HandleSubmit()
+    {
+        if (isProcessing || isBlocked) return;
+
+        Logger.LogInformation($"HandleSubmit called for IP: {clientIp}");
+        
+        isProcessing = true;
+        errorMessage = "";
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            Logger.LogInformation($"Validating password for IP: {clientIp}");
+            
+            if (AuthService.ValidatePassword(password))
+            {
+                Logger.LogInformation($"Password correct for IP: {clientIp}");
+                
+                AuthService.RecordAttempt(clientIp, true);
+                await LogService.LogAttemptAsync(clientIp, true, "Пароль принят");
+                
+                Logger.LogInformation($"Adding IP {clientIp} to firewall...");
+                var added = await FirewallService.AddIpToAllowRuleAsync(clientIp);
+                
+                if (added)
+                {
+                    Logger.LogInformation($"IP {clientIp} added to firewall successfully");
+                    isAuthenticated = true;
+                    await LogService.LogAttemptAsync(clientIp, true, "IP добавлен в правило разрешения");
+                }
+                else
+                {
+                    Logger.LogError($"Failed to add IP {clientIp} to firewall");
+                    errorMessage = "Не удалось добавить IP в брандмауэр. Убедитесь, что приложение запущено с правами администратора.";
+                    await LogService.LogAttemptAsync(clientIp, false, "Не удалось добавить IP в брандмауэр");
+                }
+            }
+            else
+            {
+                Logger.LogWarning($"Invalid password for IP: {clientIp}");
+                
+                AuthService.RecordAttempt(clientIp, false);
+                remainingAttempts = AuthService.GetRemainingAttempts(clientIp);
+                
+                if (remainingAttempts <= 0)
+                {
+                    Logger.LogWarning($"IP {clientIp} blocked after max attempts");
+                    isBlocked = true;
+                    await FirewallService.AddIpToBlockRuleAsync(clientIp);
+                    await LogService.LogAttemptAsync(clientIp, false, "IP заблокирован после превышения лимита попыток");
+                }
+                else
+                {
+                    errorMessage = "Неверный пароль. Попробуйте ещё раз.";
+                    await LogService.LogAttemptAsync(clientIp, false, $"Неверный пароль. Осталось попыток: {remainingAttempts}");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, $"Error in HandleSubmit for IP: {clientIp}");
+            errorMessage = $"Ошибка: {ex.Message}";
+        }
+        finally
+        {
+            isProcessing = false;
+            password = "";
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private string GetClientIpAddress()
+    {
+        var context = HttpContextAccessor.HttpContext;
+        if (context == null) return "127.0.0.1";
+
+        var ip = context.Request.Headers["X-Forwarded-For"].FirstOrDefault();
+        if (!string.IsNullOrEmpty(ip))
+        {
+            ip = ip.Split(',')[0].Trim();
+        }
+        else
+        {
+            var remoteIp = context.Connection.RemoteIpAddress;
+            if (remoteIp != null)
+            {
+                // Convert IPv6 localhost to IPv4
+                if (remoteIp.IsIPv4MappedToIPv6)
+                {
+                    ip = remoteIp.MapToIPv4().ToString();
+                }
+                else if (remoteIp.ToString() == "::1")
+                {
+                    ip = "127.0.0.1";
+                }
+                else
+                {
+                    ip = remoteIp.ToString();
+                }
+            }
+        }
+
+        return ip ?? "127.0.0.1";
+    }
+}
